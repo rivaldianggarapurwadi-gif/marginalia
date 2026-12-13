@@ -183,7 +183,10 @@ body.pinching .textLayer{pointer-events:none}
 .hl.active{stroke:#2D47C4;stroke-width:1.5}
 .area.active{stroke-width:2.5}
 .tooloverlay{position:absolute;inset:0;z-index:5;display:none;touch-action:none}
-body[data-tool="area"] .tooloverlay,body[data-tool="pen"] .tooloverlay,body[data-tool="eraser"] .tooloverlay{display:block}
+body[data-tool="area"] .tooloverlay,body[data-tool="pen"] .tooloverlay,body[data-tool="eraser"] .tooloverlay,body[data-tool="highlight"] .tooloverlay{display:block}
+body[data-tool="highlight"] .tooloverlay{cursor:text}
+.hl-draft{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;mix-blend-mode:multiply}
+.hl-draft rect{opacity:.85}
 body[data-tool="area"] .tooloverlay,body[data-tool="pen"] .tooloverlay{cursor:crosshair}
 body[data-tool="eraser"] .tooloverlay{cursor:cell}
 .area-draft{position:absolute;border:1.5px dashed #2D47C4;background:rgba(45,71,196,.08);pointer-events:none}
@@ -405,6 +408,7 @@ body.clean .marks,body.clean .inklayer,body.clean .margin,body.clean .leaders,bo
     <div class="help">
       <div><b>Add file</b> opens PDFs and PowerPoint slides (.pptx). Slides become pages you mark up the same way.</div>
       <div><b>Drive</b> lists a shared Google Drive folder so you can add its files in one go.</div>
+      <div><b>Highlight</b> (<kbd>H</kbd>): drag across words, or tap one word. Tap a highlight to recolour it, add a note or remove it.</div>
       <div><b>Select text</b> to highlight it or attach a note.</div>
       <div><b>Area</b> marks a diagram or region. <b>Pen</b> draws on the page.</div>
       <div><b>Sticky</b> puts a note right on the page. Drag its top bar to move it, or use the pin on any margin note.</div>
@@ -420,6 +424,7 @@ body.clean .marks,body.clean .inklayer,body.clean .margin,body.clean .leaders,bo
     <div class="toolbar">
       <div class="group" role="toolbar" aria-label="Tools">
         <button class="tool" data-tool="select" aria-pressed="true" title="Select text (V)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 4h6M9 20h6M12 4v16"/></svg><span class="lbl">Text</span></button>
+        <button class="tool" data-tool="highlight" aria-pressed="false" title="Highlight words (H): drag across words, or tap one word"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14.5 4.5l5 5L11 18H6v-5z"/><path d="M4 21h16" stroke-width="2.6" opacity=".55"/></svg><span class="lbl">Highlight</span></button>
         <button class="tool" data-tool="area" aria-pressed="false" title="Mark an area (A)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3 2.5"><rect x="4" y="5" width="16" height="14" rx="1.5"/></svg><span class="lbl">Area</span></button>
         <button class="tool" data-tool="pen" aria-pressed="false" title="Pen (P)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 20l1-5L16 4l4 4L9 19z"/><path d="M14 6l4 4"/></svg><span class="lbl">Pen</span></button>
         <button class="tool" data-tool="eraser" aria-pressed="false" title="Erase pen strokes (E)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M8 20h12M5 15l9-9 5 5-8 8H8z"/></svg><span class="lbl">Erase</span></button>
@@ -1003,12 +1008,21 @@ function bindSheet(n){
   });
 
   // Area, pen and eraser
-  let draft = null, start = null, pts = null, live = null, erased = false, stickAt = null;
-  P.cancel = () => { if(draft){ draft.remove(); draft = null; } if(live){ live.remove(); live = null; } start = pts = stickAt = null; erased = false; };
+  let draft = null, start = null, pts = null, live = null, erased = false, stickAt = null, hl = null;
+  P.cancel = () => { if(draft){ draft.remove(); draft = null; } if(live){ live.remove(); live = null; } if(hl){ hl.svg.remove(); hl = null; } start = pts = stickAt = null; erased = false; };
+  // Highlight tool: the words from where the drag started to where it is now
+  const hlRects = () => mergeRects(hl.words.slice(Math.min(hl.a, hl.b), Math.max(hl.a, hl.b) + 1).map(w => [w.x, w.y, w.w, w.h]));
+  const hlDraw = () => { hl.svg.innerHTML = hlRects().map(([x,y,w,h]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${COLORS[S.color]}"/>`).join(''); };
   ov.addEventListener('pointerdown', e => {
     if(!e.isPrimary || document.body.classList.contains('pinching')) return;
     ov.setPointerCapture(e.pointerId); const p = norm(e); hideFloat();
     if(S.tool === 'sticky'){ stickAt = p; }
+    else if(S.tool === 'highlight'){
+      const words = pageWords(n), i = wordAt(words, p, P);
+      hl = { words, a:i, b:i, p0:p, x0:e.clientX, y0:e.clientY, moved:false, svg:null };
+      if(i >= 0){ hl.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); hl.svg.setAttribute('class', 'hl-draft');
+        hl.svg.setAttribute('viewBox', '0 0 1 1'); hl.svg.setAttribute('preserveAspectRatio', 'none'); pageEl.append(hl.svg); hlDraw(); }
+    }
     else if(S.tool === 'area'){ start = p; draft = document.createElement('div'); draft.className = 'area-draft'; pageEl.append(draft); }
     else if(S.tool === 'pen'){ pts = [p]; live = document.createElementNS('http://www.w3.org/2000/svg', 'path');
       live.setAttribute('fill','none'); live.setAttribute('stroke', S.ink); live.setAttribute('stroke-width', 2 * S.scale);
@@ -1019,7 +1033,11 @@ function bindSheet(n){
   ov.addEventListener('pointermove', e => {
     if(!e.isPrimary) return;
     const p = norm(e);
-    if(draft && start){ const x = Math.min(p[0], start[0]), y = Math.min(p[1], start[1]);
+    if(hl){
+      if(Math.hypot(e.clientX - hl.x0, e.clientY - hl.y0) > 4) hl.moved = true;
+      if(hl.a >= 0){ const i = wordAt(hl.words, p, P); if(i >= 0 && i !== hl.b){ hl.b = i; hlDraw(); } }
+    }
+    else if(draft && start){ const x = Math.min(p[0], start[0]), y = Math.min(p[1], start[1]);
       Object.assign(draft.style, { left:x*100+'%', top:y*100+'%', width:Math.abs(p[0]-start[0])*100+'%', height:Math.abs(p[1]-start[1])*100+'%' }); }
     else if(pts){ const l = pts[pts.length-1]; if(Math.hypot((p[0]-l[0])*P.W, (p[1]-l[1])*P.H) > 1.5){ pts.push(p); live.setAttribute('d', pathD(pts)); } }
     else if(S.tool === 'eraser' && e.buttons && !document.body.classList.contains('pinching')) eraseAt(p);
@@ -1027,6 +1045,19 @@ function bindSheet(n){
   const end = e => {
     if(!e.isPrimary) return;
     const p = norm(e);
+    if(hl){
+      const h = hl; hl = null; if(h.svg) h.svg.remove();
+      // A tap on an existing highlight opens its menu instead of adding another
+      const [x, y] = h.p0;
+      const hit = !h.moved && pageAnns(n).filter(a => a.kind === 'text').reverse()
+        .find(a => a.rects.some(([rx,ry,rw,rh]) => x >= rx - 0.003 && x <= rx + rw + 0.003 && y >= ry - 0.004 && y <= ry + rh + 0.004));
+      if(hit){ select(hit); showAnnMenu(hit, e); return; }
+      if(h.a < 0){ if(!h.words.length) toast(S.pages[n].rendered ? 'This page has no text to highlight (it may be a picture). Use Area to mark it.' : 'The page is still loading. Try again in a moment.'); return; }
+      hl = h; const rects = hlRects(); hl = null;
+      const quote = h.words.slice(Math.min(h.a, h.b), Math.max(h.a, h.b) + 1).map(w => w.text).join(' ');
+      addAnn({ kind:'text', page:n, rects, quote, color:S.color });
+      return;
+    }
     if(stickAt){
       const w = 0.3, at = stickAt; stickAt = null;
       setTool('select');
@@ -1112,6 +1143,44 @@ function refreshActive(prev){
 }
 
 /* ---------- Text selection → highlight or note ---------- */
+// Joins rectangles that sit on the same line and touch, so a highlight is one bar per line
+function mergeRects(raw){
+  const merged = [];
+  for(const r of raw){
+    const m = merged.find(q => Math.abs((q[1] + q[3]/2) - (r[1] + r[3]/2)) < Math.min(q[3], r[3]) * 0.5 && r[0] <= q[0] + q[2] + q[3] * 1.2 && r[0] + r[2] >= q[0] - q[3] * 1.2);
+    if(m){ const x0 = Math.min(m[0], r[0]), y0 = Math.min(m[1], r[1]), x1 = Math.max(m[0]+m[2], r[0]+r[2]), y1 = Math.max(m[1]+m[3], r[1]+r[3]); m.splice(0, 4, x0, y0, x1-x0, y1-y0); }
+    else merged.push([...r]);
+  }
+  return merged;
+}
+// Every word on a page, in reading order, with its box in page fractions (from the text layer)
+function pageWords(n){
+  const P = S.pages[n], pageEl = $('.page', P.sheet), tl = $('.textLayer', P.sheet);
+  const key = tl.childElementCount + ':' + S.scale;
+  if(P.words && P.wordsKey === key) return P.words;
+  const pr = pageEl.getBoundingClientRect(), out = [], range = document.createRange();
+  const walk = document.createTreeWalker(tl, NodeFilter.SHOW_TEXT, { acceptNode:t => t.parentElement.closest('.endOfContent') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+  for(let t = walk.nextNode(); t; t = walk.nextNode()){
+    const rx = /\S+/g; let m;
+    while((m = rx.exec(t.data))){
+      range.setStart(t, m.index); range.setEnd(t, m.index + m[0].length);
+      const r = range.getBoundingClientRect(); if(r.width < 0.5 || r.height < 0.5) continue;
+      out.push({ text:m[0], x:(r.left - pr.left) / pr.width, y:(r.top - pr.top) / pr.height, w:r.width / pr.width, h:r.height / pr.height });
+    }
+  }
+  P.words = out; P.wordsKey = key; return out;
+}
+// The word under a point, or the closest one on the same line within reach
+function wordAt(words, [x, y], P){
+  let best = -1, bd = Infinity;
+  words.forEach((w, i) => {
+    const dx = x < w.x ? (w.x - x) * P.W : x > w.x + w.w ? (x - w.x - w.w) * P.W : 0;
+    const dy = y < w.y ? (w.y - y) * P.H : y > w.y + w.h ? (y - w.y - w.h) * P.H : 0;
+    if(dy > Math.max(6, w.h * P.H * 0.6)) return;
+    const d = dx + dy * 3; if(d < bd){ bd = d; best = i; }
+  });
+  return bd <= 28 ? best : -1;
+}
 function selectionInfo(){
   const sel = getSelection(); if(!sel || sel.isCollapsed || !sel.rangeCount) return null;
   const quote = sel.toString().replace(/\s+/g, ' ').trim(); if(!quote) return null;
@@ -1124,12 +1193,7 @@ function selectionInfo(){
       return [(x0 - pr.left) / pr.width, (y0 - pr.top) / pr.height, (x1 - x0) / pr.width, (y1 - y0) / pr.height]; })
     .filter(r => r[2] > 0.001 && r[3] > 0.001)
     .sort((a,b) => a[1] - b[1] || a[0] - b[0]);
-  const merged = [];
-  for(const r of raw){
-    const m = merged.find(q => Math.abs((q[1] + q[3]/2) - (r[1] + r[3]/2)) < Math.min(q[3], r[3]) * 0.5 && r[0] <= q[0] + q[2] + q[3] * 1.2 && r[0] + r[2] >= q[0] - q[3] * 1.2);
-    if(m){ const x0 = Math.min(m[0], r[0]), y0 = Math.min(m[1], r[1]), x1 = Math.max(m[0]+m[2], r[0]+r[2]), y1 = Math.max(m[1]+m[3], r[1]+r[3]); m.splice(0, 4, x0, y0, x1-x0, y1-y0); }
-    else merged.push([...r]);
-  }
+  const merged = mergeRects(raw);
   if(!merged.length) return null;
   const last = range.getBoundingClientRect();
   return { page:n, rects:merged, quote, rect:last };
@@ -1473,7 +1537,10 @@ async function zoomCommit(g){
   const w = $('#sheets'), sc = $('#scroller');
   document.body.classList.remove('pinching');
   const next = clamp(Math.round(S.scale * g.k * 100) / 100, 0.4, 2.5);
-  if(!S.pdf || Math.abs(next - S.scale) < 0.01){ w.style.transform = ''; return; }
+  if(!S.pdf || Math.abs(next - S.scale) < 0.01){
+    // No zoom, so this was a two-finger drag: keep the page where the fingers moved it
+    w.style.transform = ''; sc.scrollLeft = g.s0[0] - (g.m[0] - g.m0[0]); sc.scrollTop = g.s0[1] - (g.m[1] - g.m0[1]); return;
+  }
   Z.busy = true;
   try{
     S.scale = next; await buildSheets();
@@ -1498,7 +1565,9 @@ async function zoomCommit(g){
   sc.addEventListener('touchmove', e => {
     if(!pinch || e.touches.length < 2) return;
     if(e.cancelable) e.preventDefault();
-    pinch.k = zoomLimit(dist(e.touches) / pinch.d0); pinch.m = mid(e.touches); zoomPreview(pinch);
+    // Small changes in finger spacing are a two-finger drag, not a zoom
+    const k = dist(e.touches) / pinch.d0; if(Math.abs(k - 1) > 0.06) pinch.zooming = true;
+    pinch.k = pinch.zooming ? zoomLimit(k) : 1; pinch.m = mid(e.touches); zoomPreview(pinch);
   }, { passive:false });
   const end = e => { if(!pinch || e.touches.length >= 2) return; const g = pinch; pinch = null; zoomCommit(g); };
   sc.addEventListener('touchend', end); sc.addEventListener('touchcancel', end);
@@ -1768,7 +1837,7 @@ addEventListener('keydown', e => {
   if(mod && e.key.toLowerCase() === 'y'){ e.preventDefault(); redo(); return; }
   if(mod || e.altKey) return;
   if(e.key === 'b' || e.key === 'B'){ toggleBookmark(); return; }
-  const map = { v:'select', a:'area', p:'pen', e:'eraser', s:'sticky' }; if(map[e.key]) setTool(map[e.key]);
+  const map = { v:'select', h:'highlight', a:'area', p:'pen', e:'eraser', s:'sticky' }; if(map[e.key]) setTool(map[e.key]);
 });
 
 /* ---------- Start ---------- */

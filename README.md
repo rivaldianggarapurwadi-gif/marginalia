@@ -8,6 +8,7 @@ A desktop-first study workspace for PDFs. Open a lecture deck or paper, highligh
 - Two reading marks per file: **Last read** is saved automatically as you scroll and the file reopens there; the **Bookmark** (toolbar button or <kbd>B</kbd>) is a ribbon on the page you choose and stays until you move or remove it. Both show under the file name in the library
 - Delete a file from the library with the trash icon next to its name (always visible on touch screens). Its notes go with it, and the toast offers Undo
 - Pinch with two fingers (tablets, phones) or on a trackpad to zoom; ⌘+ / ⌘− and the toolbar buttons work too
+- Highlight tool (<kbd>H</kbd>): drag across words, or tap one word, and the highlight snaps to whole words. Made for touch screens; tap a highlight to recolour it, add a note or remove it
 - Highlight text in four colours; attach a Note, Question or Key concept to any selection
 - Area tool for notes on diagrams, plus a pen and eraser
 - Sticky notes placed right on the page: drag to move, resize, recolor, minimize, or send any margin note to the page and back
